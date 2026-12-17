@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>WebGIS CCTV Samarinda — Acara 12</title>
+
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css"
+  />
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      color: #243746;
+      background: #f5f7fa;
+    }
+
+    header {
+      padding: 14px 20px;
+      background: #173b59;
+      color: white;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    #map {
+      width: 100%;
+      height: 62vh;
+      min-height: 320px;
+    }
+
+    #status {
+      padding: 8px 20px;
+      background: #fff0dc;
+      color: #713c00;
+      font-size: 13px;
+    }
+
+    .legend {
+      padding: 12px;
+      background: white;
+      border-radius: 5px;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+      max-height: 30vh;
+      max-width: 260px;
+      overflow: auto;
+    }
+
+    .legend h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .legend-section {
+      margin-bottom: 12px;
+    }
+
+    .legend-section:last-child {
+      margin-bottom: 0;
+    }
+
+    .legend-section strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+
+    .legend-section img {
+      display: block;
+      max-width: 100%;
+    }
+
+    .panel-tabel {
+      padding: 16px 20px;
+      border-top: 1px solid #ddd;
+    }
+
+    .panel-tabel h2 {
+      margin: 0;
+      font-size: 17px;
+      color: #173b59;
+    }
+
+    .toolbar-tabel {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    #muat-ulang {
+      padding: 8px 12px;
+      border: 0;
+      border-radius: 4px;
+      background: #173b59;
+      color: white;
+      cursor: pointer;
+    }
+
+    #muat-ulang:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    #pesan-tabel {
+      margin: 8px 0 12px;
+      font-size: 13px;
+    }
+
+    .tabel-scroll {
+      max-height: 280px;
+      overflow: auto;
+    }
+
+    #tabel-cctv {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      font-size: 13px;
+    }
+
+    #tabel-cctv caption {
+      padding: 8px;
+      text-align: left;
+      font-weight: bold;
+    }
+
+    #tabel-cctv th,
+    #tabel-cctv td {
+      padding: 9px 12px;
+      border: 1px solid #ddd;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    #tabel-cctv th {
+      position: sticky;
+      top: 0;
+      background: #173b59;
+      color: white;
+    }
+
+    #tabel-cctv tbody tr:nth-child(even) {
+      background: #eef3f7;
+    }
+
+    #tabel-cctv tbody tr:hover {
+      background: #dfeef8;
+    }
+
+    @media (max-width: 600px) {
+      header,
+      .panel-tabel {
+        padding: 12px;
+      }
+
+      h1 {
+        font-size: 16px;
+      }
+
+      .legend {
+        max-width: 180px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>WebGIS CCTV Samarinda — Acara 12</h1>
+  </header>
+
+  <div id="status" role="status" hidden></div>
+
+  <div id="map" aria-label="Peta CCTV dan batas kecamatan Samarinda"></div>
+
+  <section class="panel-tabel" aria-labelledby="judul-tabel">
+    <div class="toolbar-tabel">
+      <h2 id="judul-tabel">Data CCTV Samarinda</h2>
+
+      <button id="muat-ulang" type="button">
+        Muat Ulang Data
+      </button>
+    </div>
+
+    <p id="pesan-tabel" role="status">Memuat data CCTV...</p>
+
+    <div class="tabel-scroll">
+      <table id="tabel-cctv" hidden>
+        <caption>Atribut CCTV yang dipublikasikan melalui GeoServer</caption>
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+
+  <script>
+    // =========================================================
+    // 1. KONFIGURASI GEOSERVER
+    // =========================================================
+
+    var alamatGeoServer =
+      "http://localhost:8080/geoserver/PGWEB_ACARA12";
+
+    var wmsUrl = alamatGeoServer + "/wms";
+    var wfsUrl = "cctv.php";
+
+    var namaCCTV = "PGWEB_ACARA12:cctv_samarinda";
+    var namaKecamatan = "PGWEB_ACARA12:Kecamatan_Samarinda";
+
+    // =========================================================
+    // 2. MEMBUAT PETA DAN BASEMAP
+    // =========================================================
+
+    var map = L.map("map");
+
+    // Urutan koordinat Leaflet: [latitude, longitude].
+    var batasSamarinda = [
+      [-0.7167639759999247, 117.0539500000001],
+      [-0.3143609999999626, 117.29823001300008]
+    ];
+
+    map.fitBounds(batasSamarinda, {
+      padding: [20, 20]
+    });
+
+    var osm = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        maxZoom: 19,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }
+    ).addTo(map);
+
+    // =========================================================
+    // 3. MENGATUR URUTAN LAYER
+    // =========================================================
+
+    map.createPane("paneKecamatan");
+    map.getPane("paneKecamatan").style.zIndex = 300;
+
+    map.createPane("paneCCTV");
+    map.getPane("paneCCTV").style.zIndex = 400;
+
+    // =========================================================
+    // 4. LAYER BATAS KECAMATAN
+    // =========================================================
+
+    var kecamatan = L.tileLayer.wms(wmsUrl, {
+      layers: namaKecamatan,
+      styles: "",
+      format: "image/png",
+      transparent: true,
+      version: "1.1.1",
+      crs: L.CRS.EPSG4326,
+      opacity: 0.6,
+      pane: "paneKecamatan"
+    });
+
+    // =========================================================
+    // 5. LAYER CCTV
+    // =========================================================
+
+    var cctv = L.tileLayer.wms(wmsUrl, {
+      layers: namaCCTV,
+      styles: "",
+      format: "image/png",
+      transparent: true,
+      version: "1.1.1",
+      crs: L.CRS.EPSG4326,
+      opacity: 1,
+      pane: "paneCCTV"
+    });
+
+    function pasangPesanError(layer, namaLayer, judul) {
+      layer.on("tileerror", function (event) {
+        var status = document.getElementById("status");
+
+        status.hidden = false;
+        status.textContent =
+          "Layer " + judul + " gagal dimuat. " +
+          "Pastikan GeoServer aktif dan layer " + namaLayer +
+          " dapat dibuka di Layer Preview.";
+
+        console.error(
+          "Permintaan WMS " + judul + " gagal:",
+          event.tile.src
+        );
+      });
+    }
+
+    pasangPesanError(
+      kecamatan,
+      namaKecamatan,
+      "Batas Kecamatan Samarinda"
+    );
+
+    pasangPesanError(
+      cctv,
+      namaCCTV,
+      "CCTV Samarinda"
+    );
+
+    kecamatan.addTo(map);
+    cctv.addTo(map);
+
+    // =========================================================
+    // 6. KONTROL LAYER
+    // =========================================================
+
+    var baseMaps = {
+      "OpenStreetMap": osm
+    };
+
+    var overlayMaps = {
+      "Batas Kecamatan Samarinda": kecamatan,
+      "CCTV Samarinda": cctv
+    };
+
+    L.control.layers(baseMaps, overlayMaps, {
+      position: "topright",
+      collapsed: false
+    }).addTo(map);
+
+    // =========================================================
+    // 7. LEGENDA DARI GEOSERVER
+    // =========================================================
+
+    function urlLegenda(namaLayer) {
+      var parameter = new URLSearchParams({
+        service: "WMS",
+        request: "GetLegendGraphic",
+        version: "1.1.1",
+        format: "image/png",
+        layer: namaLayer
+      });
+
+      return wmsUrl + "?" + parameter.toString();
+    }
+
+    var daftarLayer = [
+      {
+        layer: kecamatan,
+        nama: namaKecamatan,
+        judul: "Batas Kecamatan Samarinda"
+      },
+      {
+        layer: cctv,
+        nama: namaCCTV,
+        judul: "Titik CCTV Samarinda"
+      }
+    ];
+
+    var legenda = L.control({
+      position: "bottomleft"
+    });
+
+    var kotakLegenda;
+
+    function perbaruiLegenda() {
+      if (!kotakLegenda) return;
+
+      kotakLegenda.innerHTML = "";
+
+      var layerAktif = daftarLayer.filter(function (item) {
+        return map.hasLayer(item.layer);
+      });
+
+      kotakLegenda.hidden = layerAktif.length === 0;
+
+      if (layerAktif.length === 0) return;
+
+      var judulLegenda = document.createElement("h3");
+      judulLegenda.textContent = "Legenda";
+      kotakLegenda.appendChild(judulLegenda);
+
+      layerAktif.forEach(function (item) {
+        var bagian = document.createElement("div");
+        bagian.className = "legend-section";
+
+        var judul = document.createElement("strong");
+        judul.textContent = item.judul;
+
+        var gambar = document.createElement("img");
+        gambar.src = urlLegenda(item.nama);
+        gambar.alt = "Legenda " + item.judul;
+
+        gambar.addEventListener("error", function () {
+          gambar.hidden = true;
+
+          var pesan = document.createElement("span");
+          pesan.textContent = "Legenda gagal dimuat.";
+          bagian.appendChild(pesan);
+        });
+
+        bagian.appendChild(judul);
+        bagian.appendChild(gambar);
+
+        kotakLegenda.appendChild(bagian);
+      });
+    }
+
+    legenda.onAdd = function () {
+      kotakLegenda = L.DomUtil.create("div", "legend");
+
+      L.DomEvent.disableClickPropagation(kotakLegenda);
+      L.DomEvent.disableScrollPropagation(kotakLegenda);
+
+      perbaruiLegenda();
+
+      return kotakLegenda;
+    };
+
+    legenda.addTo(map);
+
+    map.on("overlayadd overlayremove", perbaruiLegenda);
+
+    // =========================================================
+    // 8. SKALA PETA
+    // =========================================================
+
+    L.control.scale({
+      imperial: false,
+      position: "bottomright"
+    }).addTo(map);
+
+    // =========================================================
+    // 9. TABEL ATRIBUT CCTV MELALUI WFS
+    // =========================================================
+
+    async function tampilkanTabelCCTV() {
+      var pesan = document.getElementById("pesan-tabel");
+      var tabel = document.getElementById("tabel-cctv");
+      var kepala = tabel.querySelector("thead");
+      var badan = tabel.querySelector("tbody");
+      var tombol = document.getElementById("muat-ulang");
+
+      tombol.disabled = true;
+      pesan.textContent = "Memuat data CCTV...";
+      tabel.hidden = true;
+
+      // Membatasi waktu tunggu permintaan menjadi 20 detik.
+      var pengendali = new AbortController();
+
+      var batasWaktu = setTimeout(function () {
+        pengendali.abort();
+      }, 20000);
+
+      var parameter = new URLSearchParams({
+        service: "WFS",
+        version: "1.0.0",
+        request: "GetFeature",
+        typeName: namaCCTV,
+        outputFormat: "application/json"
+      });
+
+      try {
+        var respons = await fetch(
+          wfsUrl + "?" + parameter.toString(),
+          {
+            signal: pengendali.signal,
+            cache: "no-store"
+          }
+        );
+
+        if (!respons.ok) {
+          throw new Error("HTTP " + respons.status);
+        }
+
+        var data = await respons.json();
+
+        if (!Array.isArray(data.features)) {
+          throw new Error(
+            "Respons GeoServer bukan kumpulan fitur GeoJSON."
+          );
+        }
+
+        var fitur = data.features;
+
+        kepala.innerHTML = "";
+        badan.innerHTML = "";
+
+        if (fitur.length === 0) {
+          pesan.textContent = "Belum ada data CCTV.";
+          return;
+        }
+
+        // Nama kolom mengikuti atribut yang tersedia pada layer.
+        var daftarKolom = new Set();
+
+        fitur.forEach(function (item) {
+          Object.keys(item.properties || {}).forEach(
+            function (namaKolom) {
+              daftarKolom.add(namaKolom);
+            }
+          );
+        });
+
+        var kolom = Array.from(daftarKolom);
+
+        // Membuat kepala tabel.
+        var barisKepala = document.createElement("tr");
+
+        var kepalaNomor = document.createElement("th");
+        kepalaNomor.scope = "col";
+        kepalaNomor.textContent = "No.";
+
+        barisKepala.appendChild(kepalaNomor);
+
+        kolom.forEach(function (namaKolom) {
+          var th = document.createElement("th");
+
+          th.scope = "col";
+          th.textContent = namaKolom.replace(/_/g, " ");
+
+          barisKepala.appendChild(th);
+        });
+
+        kepala.appendChild(barisKepala);
+
+        // Membuat isi tabel.
+        var kumpulanBaris = document.createDocumentFragment();
+
+        fitur.forEach(function (item, indeks) {
+          var baris = document.createElement("tr");
+          var atribut = item.properties || {};
+
+          var nomor = document.createElement("td");
+          nomor.textContent = indeks + 1;
+
+          baris.appendChild(nomor);
+
+          kolom.forEach(function (namaKolom) {
+            var sel = document.createElement("td");
+            var nilai = atribut[namaKolom];
+
+            if (nilai === null || nilai === undefined) {
+              sel.textContent = "-";
+            } else if (typeof nilai === "object") {
+              sel.textContent = JSON.stringify(nilai);
+            } else {
+              sel.textContent = String(nilai);
+            }
+
+            baris.appendChild(sel);
+          });
+
+          kumpulanBaris.appendChild(baris);
+        });
+
+        badan.appendChild(kumpulanBaris);
+
+        tabel.hidden = false;
+        pesan.textContent =
+          "Jumlah data CCTV yang dimuat: " + fitur.length;
+      } catch (error) {
+        if (error.name === "AbortError") {
+          pesan.textContent =
+            "Waktu tunggu habis. Pastikan GeoServer aktif, " +
+            "lalu klik Muat Ulang Data.";
+        } else {
+          pesan.textContent =
+            "Data tabel gagal dimuat. Periksa layanan WFS, " +
+            "nama layer, dan pengaturan CORS GeoServer.";
+        }
+
+        console.error("Gagal mengambil data tabel CCTV:", error);
+      } finally {
+        clearTimeout(batasWaktu);
+        tombol.disabled = false;
+      }
+    }
+
+    // Memperbarui tabel dan gambar CCTV saat tombol diklik.
+    document.getElementById("muat-ulang").addEventListener(
+      "click",
+      function () {
+        cctv.setParams({
+          _refresh: Date.now()
+        });
+
+        tampilkanTabelCCTV();
+      }
+    );
+
+    // Memuat tabel ketika halaman dibuka.
+    tampilkanTabelCCTV();
+  </script>
+</body>
+</html>
